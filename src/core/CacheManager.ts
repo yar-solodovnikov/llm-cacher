@@ -55,6 +55,9 @@ export class CacheManager {
         indexType: options.semantic.indexType ?? DEFAULT_INDEX_TYPE,
         dimensions: options.semantic.embedder.dimensions,
       })
+      // Entries the storage evicts on its own (e.g. MemoryStorage's LRU) must leave the index too
+      const similarity = this.similarity
+      this.storage.onRemove?.(key => similarity.remove(key))
     }
   }
 
@@ -101,7 +104,7 @@ export class CacheManager {
       for await (const entry of storage.entries!()) {
         // vectors from a different embedder can't be compared with the current one
         if (entry.embedding?.length !== embedder.dimensions) continue
-        similarity.add(entry.key, entry.embedding, entry.scope)
+        similarity.add(entry.key, entry.embedding, entry.scope, entry.expiresAt)
         // leaving the loop ends the iterator, so remaining pages are never fetched
         if (++restored >= this.restoreLimit) break
       }
@@ -127,15 +130,16 @@ export class CacheManager {
       }
 
       const now = Date.now()
+      const expiresAt = this.ttlMs != null ? now + this.ttlMs : null
       await this.storage.set(key, {
         key,
         ...data,
         createdAt: now,
-        expiresAt: this.ttlMs != null ? now + this.ttlMs : null,
+        expiresAt,
         ...(embedding ? { embedding, scope } : {}),
       })
 
-      if (embedding) this.similarity?.add(key, embedding, scope)
+      if (embedding) this.similarity?.add(key, embedding, scope, expiresAt)
       if (embedError) throw embedError
     } catch (err) {
       if (this.onStorageError === 'passthrough') return

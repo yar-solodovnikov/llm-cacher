@@ -13,6 +13,7 @@ export class MemoryStorage implements IStorage {
   private store = new Map<string, CacheEntry>()
   private readonly maxSize: number
   private sweepTimer: ReturnType<typeof setInterval> | null = null
+  private removeListeners = new Set<(key: string) => void>()
 
   constructor(options: MemoryStorageOptions = {}) {
     this.maxSize = options.maxSize ?? DEFAULT_MAX_SIZE
@@ -27,7 +28,7 @@ export class MemoryStorage implements IStorage {
     if (!entry) return null
 
     if (entry.expiresAt !== null && Date.now() > entry.expiresAt) {
-      this.store.delete(key)
+      this.removeKey(key)
       return null
     }
 
@@ -42,17 +43,32 @@ export class MemoryStorage implements IStorage {
       this.store.delete(key)
     } else if (this.store.size >= this.maxSize) {
       const oldest = this.store.keys().next().value
-      if (oldest !== undefined) this.store.delete(oldest)
+      if (oldest !== undefined) this.removeKey(oldest)
     }
     this.store.set(key, entry)
   }
 
   async delete(key: string): Promise<void> {
-    this.store.delete(key)
+    this.removeKey(key)
   }
 
   async clear(): Promise<void> {
+    const keys = [...this.store.keys()]
     this.store.clear()
+    for (const key of keys) this.notifyRemoved(key)
+  }
+
+  onRemove(listener: (key: string) => void): () => void {
+    this.removeListeners.add(listener)
+    return () => this.removeListeners.delete(listener)
+  }
+
+  private removeKey(key: string): void {
+    if (this.store.delete(key)) this.notifyRemoved(key)
+  }
+
+  private notifyRemoved(key: string): void {
+    for (const listener of this.removeListeners) listener(key)
   }
 
   async *entries(): AsyncIterable<CacheEntry> {
@@ -71,7 +87,7 @@ export class MemoryStorage implements IStorage {
     const now = Date.now()
     for (const [key, entry] of this.store) {
       if (entry.expiresAt !== null && now > entry.expiresAt) {
-        this.store.delete(key)
+        this.removeKey(key)
       }
     }
   }

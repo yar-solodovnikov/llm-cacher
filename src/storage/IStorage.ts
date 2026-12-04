@@ -35,4 +35,8 @@ export interface IStorage {
   // Optional: yields every live entry. Lets CacheManager rebuild the in-memory semantic
   // index from a persistent backend after a restart.
   entries?(): AsyncIterable<CacheEntry>
+  // Optional: calls `listener` with the key of every entry the storage removes — evicted,
+  // expired, deleted or cleared — so CacheManager can drop it from the semantic index.
+  // Returns a function that unsubscribes the listener.
+  onRemove?(listener: (key: string) => void): () => void
 }

@@ -136,3 +136,32 @@ describe('CacheManager — semantic cache', () => {
     expect(embedder.embed).not.toHaveBeenCalled()
   })
 })
+
+// Regression: entries the storage dropped on its own stayed in the in-memory index forever
+describe('CacheManager — semantic index follows the storage', () => {
+  const embedder = (): IEmbedder => ({ dimensions: 2, embed: vi.fn(async (text: string) => [1, text.length]) })
+
+  it('drops entries that MemoryStorage evicts', async () => {
+    const manager = new CacheManager({ storage: new MemoryStorage({ maxSize: 2 }), semantic: { embedder: embedder() } })
+    for (let i = 0; i < 10; i++) await manager.set(`k${i}`, { type: 'full', value: i }, 'x'.repeat(i + 1))
+    expect((manager as unknown as { similarity: { size: number } }).similarity.size).toBe(2)
+  })
+
+  it('drops expired entries even when the storage does not report them', async () => {
+    vi.useFakeTimers({ now: 0 })
+    try {
+      // a storage without onRemove, like Redis whose keys expire server-side
+      const inner = new MemoryStorage()
+      const storage = { get: inner.get.bind(inner), set: inner.set.bind(inner), delete: inner.delete.bind(inner), clear: inner.clear.bind(inner) }
+      const manager = new CacheManager({ storage, ttl: 10, semantic: { embedder: embedder() } })
+      for (let i = 0; i < 1_000; i++) {
+        vi.setSystemTime(i)
+        await manager.set(`k${i}`, { type: 'full', value: i }, 'x'.repeat(i + 1))
+      }
+      expect((manager as unknown as { similarity: { size: number } }).similarity.size).toBeLessThanOrEqual(2 * 11)
+      inner.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
