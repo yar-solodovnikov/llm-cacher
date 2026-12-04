@@ -16,6 +16,7 @@ const ARG_LIMIT = 'limit'
 const COMMAND_STATS = 'stats'
 const COMMAND_LIST = 'list'
 const COMMAND_CLEAR = 'clear'
+const COMMAND_PRUNE = 'prune'
 const COMMAND_HELP = 'help'
 const COMMAND_HELP_FLAG = '--help'
 
@@ -44,6 +45,7 @@ llm-cacher CLI
 Commands:
   stats   Show cache statistics
   list    List cached entries
+  prune   Delete expired entries
   clear   Delete all cached entries
 
 Options:
@@ -54,6 +56,7 @@ Options:
 Examples:
   llm-cacher stats --storage sqlite --path ./cache.db
   llm-cacher list  --storage file   --path ./cache.json --limit 10
+  llm-cacher prune --storage sqlite --path ./cache.db
   llm-cacher clear --storage sqlite --path ./cache.db
   `)
 }
@@ -120,7 +123,7 @@ async function main() {
     console.log(MSG_STATS_DIVIDER)
     console.log(`Storage:  ${storageType} (${storagePath})`)
     console.log(`Entries:  ${stats.total}`)
-    console.log(`Expired:  ${stats.expired} (not yet cleaned up)`)
+    console.log(`Expired:  ${stats.expired} (remove with: llm-cacher prune)`)
     console.log(`Active:   ${stats.total - stats.expired}\n`)
     return
   }
@@ -156,6 +159,17 @@ async function main() {
     console.log(`\nCached entries (${keys.length}):`)
     keys.forEach((k, i) => console.log(`  ${i + 1}. ${k}`))
     console.log()
+    return
+  }
+
+  if (command === COMMAND_PRUNE) {
+    if (!existsSync(storagePath)) {
+      console.log(MSG_CACHE_FILE_NOT_FOUND, storagePath)
+      return
+    }
+    const storage = await getStorage(storageType, storagePath)
+    const removed = await storage.prune()
+    console.log(`Removed ${removed} expired ${removed === 1 ? 'entry' : 'entries'} (${storageType}: ${storagePath})`)
     return
   }
 

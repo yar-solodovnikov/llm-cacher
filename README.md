@@ -381,6 +381,7 @@ npx llm-cacher --help
 Commands:
   stats   Show cache statistics
   list    List cached entries
+  prune   Delete expired entries
   clear   Delete all cached entries
 
 Options:
@@ -397,6 +398,9 @@ npx llm-cacher stats --storage sqlite --path ./llm-cacher.db
 
 # List entries in a JSON cache
 npx llm-cacher list --storage file --path ./llm-cacher.json --limit 10
+
+# Delete expired entries from a SQLite cache
+npx llm-cacher prune --storage sqlite --path ./llm-cacher.db
 
 # Clear SQLite cache
 npx llm-cacher clear --storage sqlite --path ./llm-cacher.db

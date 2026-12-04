@@ -42,6 +42,8 @@ Best for: scripts, CLI tools, one-off jobs.
 
 Each write goes to a temporary file next to the cache file (`<path>.<pid>.<n>.tmp`), which is then renamed over it, so a crash or a killed process never leaves a half-written cache file. A process killed between those two steps can leave a `.tmp` file behind; it is safe to delete.
 
+Expired entries are dropped whenever the file is written. To delete them on demand, call `await storage.prune()` or run [`llm-cacher prune`](./cli#prune).
+
 If the cache file is not valid JSON (for example after editing it by hand), it is moved aside to `<path>.corrupt-<timestamp>`, a `LLM_CACHER_CORRUPT_FILE` process warning is emitted, and the cache starts empty.
 
 ## Redis
@@ -94,6 +96,8 @@ Or pass an existing `Database` instance:
 import Database from 'better-sqlite3'
 new SQLiteStorage({ db: new Database(':memory:') })
 ```
+
+Expired rows are deleted while the cache is written to, at most once a minute (an index on `expires_at` keeps this cheap). To delete them on demand, call `await storage.prune()` or run [`llm-cacher prune`](./cli#prune).
 
 Best for: single-process long-running apps, persistent local cache, Electron apps.
 

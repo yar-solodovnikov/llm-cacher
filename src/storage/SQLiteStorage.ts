@@ -10,9 +10,14 @@ export interface SQLiteStorageOptions {
   tableName?: string
 }
 
+// Expired rows are deleted during writes, at most this often
+const PURGE_INTERVAL_MS = 60_000
+
 export class SQLiteStorage implements IStorage {
   private db: Database
   private readonly table: string
+  private readonly expiresIndex: string
+  private lastPurge = 0
 
   constructor(opts: SQLiteStorageOptions = {}) {
     if (opts.db) {
@@ -24,6 +29,7 @@ export class SQLiteStorage implements IStorage {
     const tableName = opts.tableName ?? DEFAULT_TABLE_NAME
     if (!/^\w+$/.test(tableName)) throw new Error(`Invalid tableName: "${tableName}". Use only letters, digits, and underscores.`)
     this.table = `"${tableName}"` // quoted identifier — safe in SQL even if validation is bypassed
+    this.expiresIndex = `"${tableName}_expires_at"`
     this.init()
   }
 
@@ -35,6 +41,8 @@ export class SQLiteStorage implements IStorage {
         expires_at INTEGER
       )
     `)
+    // lets prune() find expired rows without scanning the table
+    this.db.exec(`CREATE INDEX IF NOT EXISTS ${this.expiresIndex} ON ${this.table} (expires_at)`)
   }
 
   async get(key: string): Promise<CacheEntry | null> {
@@ -62,6 +70,23 @@ export class SQLiteStorage implements IStorage {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at`,
       )
       .run(key, JSON.stringify(entry), entry.expiresAt)
+
+    // Expired rows are otherwise only removed when their own key is read again
+    const now = Date.now()
+    if (now - this.lastPurge >= PURGE_INTERVAL_MS) {
+      this.lastPurge = now
+      this.deleteExpired(now)
+    }
+  }
+
+  /** Deletes every expired entry and returns how many were removed. */
+  async prune(): Promise<number> {
+    return this.deleteExpired(Date.now())
+  }
+
+  private deleteExpired(now: number): number {
+    // same boundary as get(): an entry is live while now <= expires_at
+    return this.db.prepare(`DELETE FROM ${this.table} WHERE expires_at IS NOT NULL AND expires_at < ?`).run(now).changes
   }
 
   async delete(key: string): Promise<void> {
