@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-04
+
 ### Added
 - Optional `IStorage.onRemove(listener)` — a storage reports the keys it removes on its own, so the semantic index drops them. Implemented by `MemoryStorage`
 - Optional `expiresAt` argument on `SimilarityEngine.add()`
@@ -161,7 +163,8 @@ No functional changes. Version bump to resolve a publish conflict.
 - **Error strategy** — `onStorageError: 'passthrough'` (default) silently falls through to the LLM; `'throw'` surfaces storage errors to the caller
 - TypeScript-first with full type exports and dual CJS/ESM build
 
-[Unreleased]: https://github.com/yar-solodovnikov/llm-cacher/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/yar-solodovnikov/llm-cacher/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/yar-solodovnikov/llm-cacher/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/yar-solodovnikov/llm-cacher/compare/v1.0.7...v1.1.0
 [1.0.7]: https://github.com/yar-solodovnikov/llm-cacher/compare/v1.0.6...v1.0.7
 [1.0.6]: https://github.com/yar-solodovnikov/llm-cacher/compare/v1.0.5...v1.0.6
