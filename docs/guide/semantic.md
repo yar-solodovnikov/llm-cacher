@@ -88,6 +88,8 @@ createCachedClient(client, {
 
 Each entry is stored together with its prompt embedding. The similarity index itself lives in memory, so after a restart it is rebuilt from the storage on the first semantic lookup (via `IStorage.entries()`, implemented by all built-in backends). Entries whose vectors come from an embedder with different dimensions are skipped.
 
+The index follows the storage: entries stop matching once their TTL expires and are swept from memory as new ones are added, and entries that `MemoryStorage` evicts at its `maxSize` are removed right away. Entries that a backend drops on its own without a TTL (for example Redis `maxmemory` eviction, or keys deleted outside llm-cacher) stay in the index until a lookup finds them missing.
+
 Storing the vector adds roughly 8 KB per entry with `LocalEmbedder` (384 dims) and ~30 KB with `OpenAIEmbedder` (1536 dims).
 
 Restoring reads every stored entry once, so for a large cache the first semantic lookup is slower — and on DynamoDB it is a full table `Scan` billed as read capacity. Cap it or turn it off:

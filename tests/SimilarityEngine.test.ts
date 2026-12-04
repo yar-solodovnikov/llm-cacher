@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from 'vitest'
+﻿import { describe, it, expect, vi, afterEach } from 'vitest'
 import { SimilarityEngine } from '../src/core/SimilarityEngine'
 
 // simple 3-dim embeddings for testing
@@ -155,5 +155,59 @@ describe.each(['flat', 'hnsw'] as const)('SimilarityEngine — scopes (%s)', (in
     engine.add('key-a', vecA, 'gpt-4o')
     engine.remove('key-a')
     expect(engine.findSimilar(vecB, 'gpt-4o')).toBeNull()
+  })
+})
+
+describe.each(['flat', 'hnsw'] as const)('SimilarityEngine — expiry (%s)', indexType => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('stops matching an entry after it expires', () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const engine = new SimilarityEngine({ threshold: 0.9, indexType, dimensions: 3 })
+    engine.add('key-a', vecA, undefined, 2_000)
+    expect(engine.findSimilar(vecB)).toBe('key-a')
+    vi.setSystemTime(2_001)
+    expect(engine.findSimilar(vecB)).toBeNull()
+  })
+
+  it('falls through to a live entry when the closest one has expired', () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const engine = new SimilarityEngine({ threshold: 0.9, indexType, dimensions: 3 })
+    engine.add('expired', vecA, undefined, 1_500)
+    engine.add('live', vecB, undefined, 5_000)
+    vi.setSystemTime(2_000)
+    expect(engine.findSimilar(vecA)).toBe('live')
+  })
+
+  it('sweeps expired entries as new ones are added, so the index stays bounded', () => {
+    vi.useFakeTimers({ now: 0 })
+    const engine = new SimilarityEngine({ threshold: 0.9, indexType, dimensions: 3 })
+    // each entry lives 10ms; one is added every ms, so at most ~10 are live at a time
+    for (let i = 0; i < 1_000; i++) {
+      vi.setSystemTime(i)
+      engine.add(`key-${i}`, [1, i, 0], undefined, i + 10)
+    }
+    expect(engine.size).toBeLessThanOrEqual(2 * 11)
+  })
+
+  it('never expires entries added without expiry', () => {
+    vi.useFakeTimers({ now: 0 })
+    const engine = new SimilarityEngine({ threshold: 0.9, indexType, dimensions: 3 })
+    engine.add('forever', vecA)
+    for (let i = 0; i < 100; i++) {
+      vi.setSystemTime(i)
+      engine.add(`key-${i}`, vecC, undefined, i)
+    }
+    vi.setSystemTime(1_000_000)
+    expect(engine.findSimilar(vecB)).toBe('forever')
+  })
+
+  it('clears the expiry when a key is re-added without one', () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const engine = new SimilarityEngine({ threshold: 0.9, indexType, dimensions: 3 })
+    engine.add('key-a', vecA, undefined, 1_500)
+    engine.add('key-a', vecA)
+    vi.setSystemTime(2_000)
+    expect(engine.findSimilar(vecB)).toBe('key-a')
   })
 })

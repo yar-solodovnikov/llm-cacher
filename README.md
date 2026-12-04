@@ -517,6 +517,9 @@ class MyStorage implements IStorage {
   async clear(): Promise<void> { ... }
   // optional — lets the semantic index be rebuilt after a restart
   async *entries(): AsyncIterable<CacheEntry> { ... }
+  // optional — report entries the backend evicts on its own (e.g. an LRU limit), so the
+  // in-memory semantic index drops them too; entries with a TTL are dropped either way
+  onRemove(listener: (key: string) => void): () => void { ... }
 }
 
 createCachedClient(client, { storage: new MyStorage() })

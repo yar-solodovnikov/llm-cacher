@@ -35,6 +35,12 @@ export class SimilarityEngine {
   // Entries only match queries from the same scope (e.g. same model + generation params)
   private keyToScope = new Map<string, string | undefined>()
 
+  // Expiry of entries added with a TTL. The storage drops them on its own; the index must too,
+  // or it keeps a vector for every prompt ever cached.
+  private keyToExpiry = new Map<string, number>()
+  private addsSinceSweep = 0
+  private sweepAfterAdds = 1
+
   // flat index
   private flatEntries = new Map<string, number[]>()
 
@@ -64,7 +70,8 @@ export class SimilarityEngine {
     return this.hnswIndex
   }
 
-  add(key: string, embedding: number[], scope?: string): void {
+  // `expiresAt` (ms timestamp): the entry stops matching after it and is swept from the index
+  add(key: string, embedding: number[], scope?: string, expiresAt?: number | null): void {
     if (this.indexType === INDEX_TYPE_HNSW) {
       // Evict existing entry first to avoid a dangling labelToKey pointer
       if (this.keyToLabel.has(key)) this.remove(key)
@@ -83,10 +90,32 @@ export class SimilarityEngine {
       this.flatEntries.set(key, embedding)
     }
     this.keyToScope.set(key, scope)
+    if (expiresAt != null) this.keyToExpiry.set(key, expiresAt)
+    else this.keyToExpiry.delete(key)
+
+    // Sweeping after as many adds as the index held after the previous sweep keeps the cost
+    // amortized O(1) per add while bounding the index to about twice its live size
+    if (this.keyToExpiry.size > 0 && ++this.addsSinceSweep >= this.sweepAfterAdds) this.sweepExpired()
+  }
+
+  private isExpired(key: string, now: number): boolean {
+    const expiresAt = this.keyToExpiry.get(key)
+    // same boundary as the storages: an entry is live while now <= expiresAt
+    return expiresAt !== undefined && now > expiresAt
+  }
+
+  private sweepExpired(): void {
+    this.addsSinceSweep = 0
+    const now = Date.now()
+    for (const [key, expiresAt] of this.keyToExpiry) {
+      if (now > expiresAt) this.remove(key)
+    }
+    this.sweepAfterAdds = Math.max(this.size, 1)
   }
 
   remove(key: string): void {
     this.keyToScope.delete(key)
+    this.keyToExpiry.delete(key)
     if (this.indexType === INDEX_TYPE_HNSW) {
       const label = this.keyToLabel.get(key)
       if (label !== undefined) {
@@ -110,9 +139,10 @@ export class SimilarityEngine {
   private findFlat(queryEmbedding: number[], scope: string | undefined): string | null {
     let bestKey: string | null = null
     let bestScore = -Infinity
+    const now = Date.now()
 
     for (const [key, embedding] of this.flatEntries) {
-      if (this.keyToScope.get(key) !== scope) continue
+      if (this.keyToScope.get(key) !== scope || this.isExpired(key, now)) continue
       const score = cosineSimilarity(queryEmbedding, embedding)
       if (score > bestScore) {
         bestScore = score
@@ -125,9 +155,10 @@ export class SimilarityEngine {
 
   private findHnsw(queryEmbedding: number[], scope: string | undefined): string | null {
     if (this.keyToLabel.size === 0) return null
+    const now = Date.now()
     const inScope = (label: number) => {
       const key = this.labelToKey.get(label)
-      return key !== undefined && this.keyToScope.get(key) === scope
+      return key !== undefined && this.keyToScope.get(key) === scope && !this.isExpired(key, now)
     }
     const result = this.getHnsw().searchKnn(queryEmbedding, HNSW_TOP_K, inScope)
     if (!result.neighbors.length) return null

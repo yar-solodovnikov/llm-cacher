@@ -156,6 +156,11 @@ interface IStorage {
   set(key: string, entry: CacheEntry): Promise<void>
   delete(key: string): Promise<void>
   clear(): Promise<void>
+  // Optional: yields every live entry, so the semantic index can be rebuilt after a restart
+  entries?(): AsyncIterable<CacheEntry>
+  // Optional: reports every key the storage removes (evicted, expired, deleted, cleared),
+  // so the in-memory semantic index drops it too. Returns an unsubscribe function.
+  onRemove?(listener: (key: string) => void): () => void
 }
 ```
 

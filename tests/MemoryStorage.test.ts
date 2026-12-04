@@ -94,3 +94,47 @@ describe('MemoryStorage', () => {
     vi.useRealTimers()
   })
 })
+
+describe('MemoryStorage — onRemove', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('reports evicted, expired, deleted and cleared keys', async () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const storage = new MemoryStorage({ maxSize: 2 })
+    const removed: string[] = []
+    storage.onRemove(key => removed.push(key))
+
+    await storage.set('a', makeEntry('a'))
+    await storage.set('b', makeEntry('b', { expiresAt: 1_500 }))
+    await storage.set('c', makeEntry('c')) // evicts a
+    vi.setSystemTime(2_000)
+    await storage.get('b') // expired
+    await storage.set('d', makeEntry('d'))
+    await storage.delete('c')
+    await storage.delete('missing')
+    await storage.clear()
+    expect(removed).toEqual(['a', 'b', 'c', 'd'])
+    storage.destroy()
+  })
+
+  it('does not report a key that is overwritten', async () => {
+    const storage = new MemoryStorage()
+    const listener = vi.fn()
+    storage.onRemove(listener)
+    await storage.set('a', makeEntry('a'))
+    await storage.set('a', makeEntry('a'))
+    expect(listener).not.toHaveBeenCalled()
+    storage.destroy()
+  })
+
+  it('stops reporting after unsubscribing', async () => {
+    const storage = new MemoryStorage()
+    const listener = vi.fn()
+    const unsubscribe = storage.onRemove(listener)
+    await storage.set('a', makeEntry('a'))
+    unsubscribe()
+    await storage.delete('a')
+    expect(listener).not.toHaveBeenCalled()
+    storage.destroy()
+  })
+})
