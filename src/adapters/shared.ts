@@ -79,6 +79,15 @@ export interface CachedMethodOptions {
 }
 
 const identity: Hydrate = value => value
+
+const WRITE_WARNING_CODE = 'LLM_CACHER_STORAGE_WRITE'
+
+// A failed cache write must not fail a request whose response was already received (and paid
+// for). CacheManager.set() only rejects with onStorageError: 'throw' — report it as a warning.
+function reportWriteError(err: unknown): void {
+  const reason = err instanceof Error ? err.message : String(err)
+  process.emitWarning(`llm-cacher: could not cache the response: ${reason}`, { code: WRITE_WARNING_CODE })
+}
 const DEFAULT_TEXT_FIELD = 'messages'
 
 // Attribution / tracking params never change the generated answer, so they must not split
@@ -133,7 +142,7 @@ export function buildCachedMethod(
           yield chunk
         }
         // Storage errors after full delivery must not propagate to the consumer
-        await manager.set(key, { type: ENTRY_TYPE_STREAM, value: null, chunks }, text, scope).catch(() => undefined)
+        await manager.set(key, { type: ENTRY_TYPE_STREAM, value: null, chunks }, text, scope).catch(reportWriteError)
       })()
     }
 
@@ -142,7 +151,7 @@ export function buildCachedMethod(
 
     const response = await originalMethod(params, ...rest)
     // Storage errors must not swallow the response the caller already paid for
-    await manager.set(key, { type: ENTRY_TYPE_FULL, value: response }, text, scope).catch(() => undefined)
+    await manager.set(key, { type: ENTRY_TYPE_FULL, value: response }, text, scope).catch(reportWriteError)
     return response
   }
 }

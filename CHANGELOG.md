@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Optional `IStorage.onRemove(listener)` — a storage reports the keys it removes on its own, so the semantic index drops them. Implemented by `MemoryStorage`
 - Optional `expiresAt` argument on `SimilarityEngine.add()`
+- `--table` option in the CLI for SQLite caches created with a custom `tableName`
 - `SQLiteStorage.prune()` and `FileStorage.prune()` delete expired entries and return how many were removed; `llm-cacher prune` does the same from the CLI
 
 ### Fixed
@@ -21,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Expired entries in `SQLiteStorage` and `FileStorage` were only deleted when their own key was read again, so the cache grew without bound. SQLite now deletes expired rows during writes, at most once a minute, using a new index on `expires_at`; `FileStorage` drops them whenever it rewrites the file
 - An embedder whose vectors didn't match its declared `dimensions` silently broke semantic caching: the HNSW index threw on every add, the flat index compared vectors of different lengths, and a restart skipped every stored vector. `CacheManager` now checks each vector, emits a `LLM_CACHER_EMBEDDING_DIMENSIONS` warning naming the right value, and caches such requests by exact match only
 - `OpenAIEmbedder` declared 1536 dimensions for `text-embedding-3-large`, which returns 3072; known models now default to their native size
+- With `onStorageError: 'throw'`, failed cache writes were silently ignored. They still don't fail a request whose response was already received, but are now reported as a `LLM_CACHER_STORAGE_WRITE` process warning; the docs now say what each mode does with reads and writes
+- `RedisStorage`, `DynamoDBStorage` and `SQLiteStorage` threw from `get()` on a value that is not valid JSON; it is now a miss, as it already was in `entries()`
+- The CLI treated an unknown `--storage` value as `file` in `stats` and `list` but as `sqlite` in `clear`; it now exits with an error. `clear` no longer creates an empty SQLite database when the path doesn't exist
 - Docs: the semantic caching example ("What is 2+2?" / "What does 2 plus 2 equal?") does not actually match at the default threshold — the real similarity is 0.854. Replaced it with pairs measured to hit, and added a "Choosing a threshold" section showing why the threshold shouldn't be lowered casually ("What is 2+2?" vs "What is 2+3?" scores 0.905)
 - Docs: em/en dashes shown as "â€”" on the docs site because of a file encoding error
 

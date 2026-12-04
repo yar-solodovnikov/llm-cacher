@@ -48,7 +48,7 @@ const mistral = createCachedMistralClient(new Mistral({ apiKey }), { ttl: '24h' 
 | `storage` | `'memory' \| 'file' \| 'sqlite' \| IStorage` | `'memory'` | Storage backend. `'file'` and `'sqlite'` use `storagePath` for the file location. Pass an `IStorage` instance for Redis/DynamoDB. |
 | `storagePath` | `string` | see below | Path used when `storage` is `'file'` (default `./llm-cacher.json`) or `'sqlite'` (default `./llm-cacher.db`). |
 | `maxSize` | `number` | `1000` | Max entries for `'memory'` storage. Ignored for other backends. |
-| `onStorageError` | `'throw' \| 'passthrough'` | `'passthrough'` | What to do when storage read/write fails. `'passthrough'` falls through to the LLM silently. |
+| `onStorageError` | `'throw' \| 'passthrough'` | `'passthrough'` | What to do when the storage fails. `'passthrough'` treats a failed read as a miss and ignores a failed write. `'throw'` rethrows read errors; a failed write never fails a request whose response was already received, and is reported as a `LLM_CACHER_STORAGE_WRITE` process warning instead. |
 | `semantic` | `SemanticOptions` | `undefined` | Enable semantic (vector) matching. |
 
 ## `SemanticOptions`

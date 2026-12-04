@@ -128,3 +128,13 @@ describe('SQLiteStorage — expired rows', () => {
     expect(indexes.map(i => i.name)).toContain('llm_cache_expires_at')
   })
 })
+
+describe('SQLiteStorage — corrupted values', () => {
+  it('treats a value that is not valid JSON as a miss', async () => {
+    const db = new Database(':memory:')
+    const storage = new SQLiteStorage({ db })
+    db.prepare('INSERT INTO llm_cache (key, value, expires_at) VALUES (?, ?, NULL)').run('k1', '{"key": "k1", "type": "fu')
+    expect(await storage.get('k1')).toBeNull()
+    storage.close()
+  })
+})

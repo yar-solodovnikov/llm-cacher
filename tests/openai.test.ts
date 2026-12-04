@@ -216,3 +216,52 @@ describe('createCachedClient — request options', () => {
     expect(create).toHaveBeenCalledWith(PARAMS, options)
   })
 })
+
+describe('createCachedClient — storage write errors', () => {
+  const failingStorage = () => ({
+    get: vi.fn(async () => null),
+    set: vi.fn(async () => { throw new Error('disk full') }),
+    delete: vi.fn(async () => {}),
+    clear: vi.fn(async () => {}),
+  })
+
+  it("returns the response and warns when a write fails with onStorageError: 'throw'", async () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
+    try {
+      const create = vi.fn().mockResolvedValue({ id: 'r1' })
+      const cached = createCachedClient({ chat: { completions: { create } } }, { storage: failingStorage(), onStorageError: 'throw' })
+      expect(await cached.chat.completions.create({ model: 'gpt-4o', messages: [] })).toEqual({ id: 'r1' })
+      expect(warn).toHaveBeenCalledOnce()
+      expect(String(warn.mock.calls[0][0])).toContain('disk full')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('warns when caching a fully consumed stream fails', async () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
+    try {
+      async function* chunks() { yield { id: 'c1' } }
+      const create = vi.fn().mockImplementation(async () => chunks())
+      const cached = createCachedClient({ chat: { completions: { create } } }, { storage: failingStorage(), onStorageError: 'throw' })
+      const received: unknown[] = []
+      for await (const chunk of await cached.chat.completions.create({ model: 'gpt-4o', messages: [], stream: true }) as AsyncIterable<unknown>) received.push(chunk)
+      expect(received).toEqual([{ id: 'c1' }])
+      expect(warn).toHaveBeenCalledOnce()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("stays silent with onStorageError: 'passthrough'", async () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
+    try {
+      const create = vi.fn().mockResolvedValue({ id: 'r1' })
+      const cached = createCachedClient({ chat: { completions: { create } } }, { storage: failingStorage() })
+      expect(await cached.chat.completions.create({ model: 'gpt-4o', messages: [] })).toEqual({ id: 'r1' })
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})

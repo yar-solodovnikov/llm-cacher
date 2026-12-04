@@ -64,4 +64,5 @@ npx llm-cacher clear --storage sqlite --path ./my-cache.db
 | `--storage` | `sqlite` | Storage type: `sqlite` or `file` |
 | `--path` | `./llm-cacher.db` / `./llm-cacher.json` | Path to the cache file |
 | `--limit` | `20` | Max entries shown by `list` |
+| `--table` | `llm_cache` | SQLite table name, if you set `tableName` on `SQLiteStorage` |
 

@@ -67,7 +67,9 @@ export class DynamoDBStorage implements IStorage {
     const item = result.Item
     if (!item || !item[this.valueAttr]?.S) return null
 
-    const entry = JSON.parse(item[this.valueAttr].S!) as CacheEntry
+    // a corrupted value is a miss, as in entries(), not an error on every lookup of that key
+    const entry = parseEntry(item[this.valueAttr].S!)
+    if (!entry) return null
     // DynamoDB TTL cleanup is eventual — check against millisecond-precise expiresAt
     // (the ttl attribute is seconds-rounded, so it can expire entries up to 999ms early)
     if (entry.expiresAt !== null && Date.now() > entry.expiresAt) return null
