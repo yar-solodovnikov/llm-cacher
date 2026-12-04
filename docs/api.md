@@ -146,7 +146,7 @@ new OpenAIEmbedder({ client: OpenAI, model?: string, dimensions?: number })
 | Option | Default | Description |
 |---|---|---|
 | `model` | `'text-embedding-3-small'` | OpenAI embedding model. |
-| `dimensions` | `1536` | Output dimensions. |
+| `dimensions` | `1536` for `text-embedding-3-small` and `text-embedding-ada-002`, `3072` for `text-embedding-3-large` | Output dimensions. Required for other models. |
 
 ## `IStorage` interface
 

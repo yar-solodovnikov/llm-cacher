@@ -15,6 +15,17 @@ describe('OpenAIEmbedder', () => {
     expect(embedder.dimensions).toBe(1536)
   })
 
+  it('uses the native dimensions of known models', () => {
+    expect(new OpenAIEmbedder({ client: makeClient([]), model: 'text-embedding-3-large' }).dimensions).toBe(3072)
+    expect(new OpenAIEmbedder({ client: makeClient([]), model: 'text-embedding-ada-002' }).dimensions).toBe(1536)
+  })
+
+  it('does not send dimensions to the API for a known model left at its default', async () => {
+    const client = makeClient([0.1])
+    await new OpenAIEmbedder({ client, model: 'text-embedding-3-large' }).embed('test')
+    expect(client.embeddings.create).toHaveBeenCalledWith({ model: 'text-embedding-3-large', input: 'test' })
+  })
+
   it('respects a custom dimensions option', () => {
     const embedder = new OpenAIEmbedder({ client: makeClient([]), dimensions: 512 })
     expect(embedder.dimensions).toBe(512)

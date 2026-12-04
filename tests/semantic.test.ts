@@ -165,3 +165,38 @@ describe('CacheManager — semantic index follows the storage', () => {
     }
   })
 })
+
+// Regression: an embedder whose vectors don't match its declared `dimensions` silently broke
+// semantic caching (HNSW threw, restore skipped every stored vector)
+describe('CacheManager — embedding dimensions mismatch', () => {
+  const embedder = (): IEmbedder => ({ dimensions: 3, embed: vi.fn(async () => [1, 0, 0, 0]) })
+
+  it('warns once, keeps exact caching and skips semantic matching', async () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
+    try {
+      const storage = new MemoryStorage()
+      const manager = new CacheManager({ storage, semantic: { embedder: embedder(), indexType: 'hnsw' } })
+      await manager.set('k1', { type: 'full', value: 'cached' }, 'user: hi')
+      await manager.set('k2', { type: 'full', value: 'cached' }, 'user: hello')
+      expect(await manager.get('k3', 'user: hey')).toBeNull()
+
+      expect((await manager.get('k1'))?.value).toBe('cached')
+      expect((await storage.get('k1'))?.embedding).toBeUndefined()
+      expect(warn).toHaveBeenCalledOnce()
+      expect(String(warn.mock.calls[0][0])).toContain('Set `dimensions: 4`')
+      storage.destroy()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("throws from get() with onStorageError: 'throw'", async () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
+    try {
+      const manager = new CacheManager({ storage: new MemoryStorage(), onStorageError: 'throw', semantic: { embedder: embedder() } })
+      await expect(manager.get('k1', 'user: hi')).rejects.toThrow('4-dimension vector but declares dimensions: 3')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})

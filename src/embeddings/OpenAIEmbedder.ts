@@ -1,8 +1,13 @@
 import type { IEmbedder } from './IEmbedder'
 
 const DEFAULT_MODEL = 'text-embedding-3-small'
-// text-embedding-3-small outputs 1536 dims by default
-const DEFAULT_DIMENSIONS = 1536
+// Native output size of OpenAI's embedding models; other models need `dimensions` set
+const MODEL_DIMENSIONS: Record<string, number> = {
+  'text-embedding-3-small': 1536,
+  'text-embedding-3-large': 3072,
+  'text-embedding-ada-002': 1536,
+}
+const DEFAULT_DIMENSIONS = MODEL_DIMENSIONS[DEFAULT_MODEL]
 
 export interface OpenAIEmbedderOptions {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -21,7 +26,7 @@ export class OpenAIEmbedder implements IEmbedder {
   constructor(opts: OpenAIEmbedderOptions) {
     this.client = opts.client
     this.model = opts.model ?? DEFAULT_MODEL
-    this.dimensions = opts.dimensions ?? DEFAULT_DIMENSIONS
+    this.dimensions = opts.dimensions ?? MODEL_DIMENSIONS[this.model] ?? DEFAULT_DIMENSIONS
     // Track whether the caller explicitly chose a dimension count.
     // We only forward `dimensions` to the API when it was explicitly set so that
     // older models (e.g. text-embedding-ada-002) that don't accept the parameter
