@@ -135,6 +135,8 @@ new LocalEmbedder({ model?: string })
 
 `dimensions`: `384`
 
+`embed()` returns `null` for text longer than the model's input limit (512 tokens for the default model) instead of embedding a truncated copy.
+
 ### `OpenAIEmbedder`
 
 ```ts
@@ -175,7 +177,9 @@ interface CacheEntry {
 ```ts
 interface IEmbedder {
   readonly dimensions: number
-  embed(text: string): Promise<number[]>
+  // null: the text can't be embedded faithfully (e.g. it is longer than the model's
+  // input limit and would be truncated) — the request is cached by exact match only
+  embed(text: string): Promise<number[] | null>
 }
 ```
 

@@ -49,6 +49,19 @@ describe('LocalEmbedder', () => {
       expect(extractor).toHaveBeenCalledTimes(2)
     })
 
+    it('returns null instead of embedding text longer than the model input limit', async () => {
+      // the real pipeline would truncate it, making prompts that differ past the limit identical
+      const extractor = Object.assign(vi.fn().mockResolvedValue({ data: new Float32Array([1, 0, 0]) }), {
+        tokenizer: Object.assign((text: string) => ({ input_ids: { dims: [1, text.split(' ').length] } }), { model_max_length: 3 }),
+      })
+      const embedder = new LocalEmbedder()
+      injectPipeline(embedder, Promise.resolve(extractor))
+
+      expect(await embedder.embed('one two three')).toEqual([1, 0, 0])
+      expect(await embedder.embed('one two three four')).toBeNull()
+      expect(extractor).toHaveBeenCalledOnce()
+    })
+
     it('clears pipelinePromise after failure so the next call can retry', async () => {
       const embedder = new LocalEmbedder()
       const error = new Error('download failed')

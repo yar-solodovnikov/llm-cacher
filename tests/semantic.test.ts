@@ -46,6 +46,17 @@ describe('CacheManager — semantic cache', () => {
     expect(result?.value).toBe('cached response')
   })
 
+  it('falls back to exact match only when the embedder returns null', async () => {
+    const embedder: IEmbedder = { dimensions: 3, embed: vi.fn(async () => null) }
+    const storage = new MemoryStorage()
+    const manager = new CacheManager({ storage, semantic: { embedder, threshold: 0.9 } })
+
+    await manager.set('key1', { type: 'full', value: 'cached' }, 'user: a very long prompt')
+    expect((await storage.get('key1'))?.embedding).toBeUndefined()
+    expect((await manager.get('key1'))?.value).toBe('cached')
+    expect(await manager.get('key2', 'user: a very long prompt')).toBeNull()
+  })
+
   it('returns null when similarity is below threshold', async () => {
     const embedder = makeMockEmbedder({
       'user: explain async/await': [1, 0, 0],
