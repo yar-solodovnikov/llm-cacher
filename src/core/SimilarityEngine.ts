@@ -55,6 +55,10 @@ export class SimilarityEngine {
   private deletedCount = 0
 
   constructor(opts: SimilarityEngineOptions) {
+    // a threshold outside (0, 1] (e.g. 92 for 0.92) would silently never or always match
+    if (!(typeof opts.threshold === 'number' && opts.threshold > 0 && opts.threshold <= 1)) {
+      throw new Error(`semantic threshold must be a cosine similarity in (0, 1], e.g. 0.92 — got ${opts.threshold}`)
+    }
     this.threshold = opts.threshold
     this.indexType = opts.indexType ?? INDEX_TYPE_FLAT
     this.dimensions = opts.dimensions ?? DEFAULT_EMBEDDING_DIMENSIONS

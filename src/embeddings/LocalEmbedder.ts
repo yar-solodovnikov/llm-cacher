@@ -2,7 +2,7 @@ import type { IEmbedder } from './IEmbedder'
 import { DEFAULT_EMBEDDING_DIMENSIONS } from '../constants'
 import { requireOptional } from '../utils/optionalDeps'
 
-// all-MiniLM-L6-v2 — 384 dims, ~25MB, no API key needed
+// all-MiniLM-L6-v2 — 384 dims, ~90 MB download (fp32 ONNX), no API key needed
 const DEFAULT_MODEL = 'Xenova/all-MiniLM-L6-v2'
 const PIPELINE_TASK = 'feature-extraction'
 const POOLING_STRATEGY = 'mean'

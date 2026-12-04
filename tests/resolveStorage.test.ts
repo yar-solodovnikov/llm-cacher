@@ -60,3 +60,21 @@ describe('resolveStorage', () => {
   })
 })
 
+
+// Regression: an unknown value was returned as the storage itself, so every lookup failed and
+// onStorageError: 'passthrough' hid it — the client silently never cached
+describe('resolveStorage — invalid values', () => {
+  it.each([
+    ['an unsupported string', 'redis'],
+    ['a number', 42],
+    ['an object without get/set', { url: 'redis://localhost' }],
+  ])('throws for %s', (_label, storage) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(() => resolveStorage({ storage: storage as any })).toThrow(/unknown storage/)
+  })
+
+  it('accepts any object with get and set', () => {
+    const storage = { get: vi.fn(), set: vi.fn(), delete: vi.fn(), clear: vi.fn() }
+    expect(resolveStorage({ storage })).toBe(storage)
+  })
+})

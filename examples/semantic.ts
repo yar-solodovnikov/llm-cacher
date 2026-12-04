@@ -2,7 +2,7 @@
  * Semantic cache example: similar prompts share the same cache entry
  *
  * Requires: npm install @huggingface/transformers
- * Downloads ~25 MB model on first run (cached locally after that)
+ * Downloads a ~90 MB model on first run (cached locally after that)
  *
  * Run: npx tsx examples/semantic.ts
  * In your own project import from 'llm-cacher' instead of '../src/index'

@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--table` option in the CLI for SQLite caches created with a custom `tableName`
 - `SQLiteStorage.prune()` and `FileStorage.prune()` delete expired entries and return how many were removed; `llm-cacher prune` does the same from the CLI
 
+### Changed
+Behaviour that may need attention when upgrading. Details are under Fixed.
+- Invalid options now throw when the client is created instead of silently disabling caching: a `storage` value other than `'memory'`, `'file'`, `'sqlite'` or a storage instance, and a `semantic.threshold` outside (0, 1]
+- Semantic matching compares only the latest user message; the system prompt and earlier turns must match exactly. Fewer multi-turn requests hit semantically, and multi-turn entries cached by earlier versions no longer match semantically (exact matches are unaffected)
+- `IEmbedder.embed()` may return `null`. Custom embedders keep working unchanged; code that calls `embed()` directly must handle `null`
+- Requests with a latest message longer than `LocalEmbedder`'s input limit (512 tokens) are cached by exact match only
+- `FileStorage` throws on read errors other than a missing file (e.g. permissions) instead of treating them as an empty cache, and moves a file that is not valid JSON aside instead of overwriting it
+- The CLI exits with an error on an unknown `--storage` value
+
 ### Fixed
 - Semantic caching served wrong answers behind a long system prompt or conversation history. The whole conversation was embedded as one text, and `LocalEmbedder` silently truncates input at 512 tokens, so the actual question was cut off and different questions matched each other (similarity 1.0). Now only the latest user message is embedded, and the system prompt and earlier turns are part of the semantic scope, so they must match exactly. Single-turn entries cached by earlier versions stay compatible; multi-turn entries no longer match semantically
 - `LocalEmbedder.embed()` returns `null` instead of a truncated embedding for text longer than the model's input limit; such requests are cached by exact match only. `IEmbedder.embed()` may now return `null`
@@ -25,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `onStorageError: 'throw'`, failed cache writes were silently ignored. They still don't fail a request whose response was already received, but are now reported as a `LLM_CACHER_STORAGE_WRITE` process warning; the docs now say what each mode does with reads and writes
 - `RedisStorage`, `DynamoDBStorage` and `SQLiteStorage` threw from `get()` on a value that is not valid JSON; it is now a miss, as it already was in `entries()`
 - The CLI treated an unknown `--storage` value as `file` in `stats` and `list` but as `sqlite` in `clear`; it now exits with an error. `clear` no longer creates an empty SQLite database when the path doesn't exist
+- An unknown `storage` value (e.g. `'redis'`) was used as the storage itself: every lookup failed and `onStorageError: 'passthrough'` hid it, so the client silently never cached. It now throws when the client is created. The NestJS `forRoot()` JSDoc example used exactly this value; it now passes a `RedisStorage`
+- `semantic.threshold` was not validated, so a typo like `92` for `0.92` silently disabled semantic matching. Values outside (0, 1] now throw
+- Docs: the local embedding model downloads ~90 MB (the fp32 ONNX file), not ~22–25 MB
+- Docs: README and Quick Start said streaming and non-streaming calls share one cache entry; they share a key but can't serve each other, as the Limitations page already said
+- Docs: the API reference was missing `LocalEmbedder`'s `dimensions` option and `CacheEntry`'s `embedding` / `scope` fields; Quick Start no longer lists `hnswlib-node` as required for semantic caching (it is only needed for `indexType: 'hnsw'`)
 - Docs: the semantic caching example ("What is 2+2?" / "What does 2 plus 2 equal?") does not actually match at the default threshold — the real similarity is 0.854. Replaced it with pairs measured to hit, and added a "Choosing a threshold" section showing why the threshold shouldn't be lowered casually ("What is 2+2?" vs "What is 2+3?" scores 0.905)
 - Docs: em/en dashes shown as "â€”" on the docs site because of a file encoding error
 
