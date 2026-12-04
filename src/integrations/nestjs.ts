@@ -35,7 +35,7 @@ export class LlmCacheModule {
    * @example
    * LlmCacheModule.forRoot({
    *   ttl: '24h',
-   *   storage: 'redis',
+   *   storage: new RedisStorage({ client: new Redis() }),
    *   onStorageError: 'passthrough',
    * })
    */

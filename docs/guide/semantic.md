@@ -48,7 +48,7 @@ This prevents a cheaper model's answer from being served for a request to a stro
 npm install @huggingface/transformers
 ```
 
-Uses `all-MiniLM-L6-v2` — a 384-dimension model (~25 MB), downloaded once and cached locally. No API key or internet connection needed at inference time.
+Uses `all-MiniLM-L6-v2` — a 384-dimension model (~90 MB), downloaded once and cached locally. No API key or internet connection needed at inference time.
 
 ```ts
 import { LocalEmbedder } from 'llm-cacher'

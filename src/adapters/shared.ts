@@ -8,11 +8,24 @@ import { ENTRY_TYPE_FULL, ENTRY_TYPE_STREAM } from '../storage/IStorage'
 import type { LlmCacheOptions } from './base'
 import { DEFAULT_FILE_PATH, DEFAULT_SQLITE_PATH, STORAGE_TYPE_MEMORY, STORAGE_TYPE_FILE, STORAGE_TYPE_SQLITE } from '../constants'
 
+function isStorage(value: unknown): value is IStorage {
+  const s = value as Partial<IStorage> | null
+  return s != null && typeof s === 'object' && typeof s.get === 'function' && typeof s.set === 'function'
+}
+
 export function resolveStorage(opts: LlmCacheOptions): IStorage {
   const s = opts.storage
   if (!s || s === STORAGE_TYPE_MEMORY) return new MemoryStorage({ maxSize: opts.maxSize })
   if (s === STORAGE_TYPE_FILE) return new FileStorage({ path: opts.storagePath ?? DEFAULT_FILE_PATH })
   if (s === STORAGE_TYPE_SQLITE) return new SQLiteStorage({ path: opts.storagePath ?? DEFAULT_SQLITE_PATH })
+  // Anything else would fail on every lookup, and onStorageError: 'passthrough' would hide
+  // that — the client would just never cache. Fail at setup instead.
+  if (!isStorage(s)) {
+    throw new Error(
+      `llm-cacher: unknown storage ${JSON.stringify(s)}. Use '${STORAGE_TYPE_MEMORY}', '${STORAGE_TYPE_FILE}' or ` +
+      `'${STORAGE_TYPE_SQLITE}', or pass a storage instance such as new RedisStorage(...) or new DynamoDBStorage(...)`,
+    )
+  }
   return s
 }
 

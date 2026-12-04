@@ -14,10 +14,13 @@ npm install better-sqlite3       # SQLite
 npm install @aws-sdk/client-dynamodb  # DynamoDB
 
 # Semantic caching — local model (no API key)
-npm install @huggingface/transformers hnswlib-node
+npm install @huggingface/transformers
 
 # Semantic caching — OpenAI embeddings
-npm install openai hnswlib-node
+npm install openai
+
+# HNSW index for large semantic caches (indexType: 'hnsw')
+npm install hnswlib-node
 ```
 
 ## OpenAI
@@ -120,7 +123,7 @@ for await (const event of await mistral.chat.stream({ model: 'mistral-large-late
 
 ## How it works
 
-Every request is cached by a **SHA-256 hash** of the parameters (model, messages, temperature, etc.). The `stream` flag is excluded so streaming and non-streaming calls share the same entry. Attribution params that don't affect the answer — `user`, `safety_identifier`, `metadata`, `prompt_cache_key`, `store` (and Gemini's `config.labels`) — are excluded too, so a per-user id doesn't split the cache.
+Every request is cached by a **SHA-256 hash** of the parameters (model, messages, temperature, etc.). The `stream` flag is excluded from the key, so a streaming and a non-streaming call with the same parameters share one key. Each still needs its own entry type, though: one can't be served from the other's entry, and alternating between them replaces the entry each time (see [Limitations](./limitations#streaming)). Attribution params that don't affect the answer — `user`, `safety_identifier`, `metadata`, `prompt_cache_key`, `store` (and Gemini's `config.labels`) — are excluded too, so a per-user id doesn't split the cache.
 
 - **Cache hit** — response returned immediately, no API call made.
 - **Cache miss** — request goes to the API, response is stored, then returned.

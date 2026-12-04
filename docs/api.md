@@ -126,14 +126,13 @@ new DynamoDBStorage({
 ### `LocalEmbedder`
 
 ```ts
-new LocalEmbedder({ model?: string })
+new LocalEmbedder({ model?: string, dimensions?: number })
 ```
 
 | Option | Default | Description |
 |---|---|---|
 | `model` | `'Xenova/all-MiniLM-L6-v2'` | HuggingFace model ID. |
-
-`dimensions`: `384`
+| `dimensions` | `384` | Length of the model's vectors. Set it when you change `model`; a mismatch is reported as a `LLM_CACHER_EMBEDDING_DIMENSIONS` warning. |
 
 `embed()` returns `null` for text longer than the model's input limit (512 tokens for the default model) instead of embedding a truncated copy.
 
@@ -174,6 +173,10 @@ interface CacheEntry {
   chunks?: unknown[]
   createdAt: number   // ms timestamp
   expiresAt: number | null
+  // Semantic index data, stored so the index can be rebuilt after a restart.
+  // Present only for requests that were semantically indexed.
+  embedding?: number[]
+  scope?: string
 }
 ```
 

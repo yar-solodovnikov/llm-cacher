@@ -211,3 +211,13 @@ describe.each(['flat', 'hnsw'] as const)('SimilarityEngine — expiry (%s)', ind
     expect(engine.findSimilar(vecB)).toBe('key-a')
   })
 })
+
+describe('SimilarityEngine — threshold validation', () => {
+  it.each([92, 0, -0.5, 1.01, Number.NaN])('rejects threshold %s', threshold => {
+    expect(() => new SimilarityEngine({ threshold })).toThrow(/threshold must be a cosine similarity/)
+  })
+
+  it('accepts 1', () => {
+    expect(() => new SimilarityEngine({ threshold: 1 })).not.toThrow()
+  })
+})
