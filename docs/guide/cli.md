@@ -25,7 +25,7 @@ Cache Statistics
 ================
 Storage:  sqlite (./llm-cacher.db)
 Entries:  142
-Expired:  3 (not yet cleaned up)
+Expired:  3 (remove with: llm-cacher prune)
 Active:   139
 ```
 
@@ -37,6 +37,15 @@ Print the cache keys.
 npx llm-cacher list
 npx llm-cacher list --limit 50
 npx llm-cacher list --storage file --path ./llm-cacher.json
+```
+
+### `prune`
+
+Delete expired entries. They are also removed automatically while the cache is in use (see [Storage](./storage)), so this is mostly useful for a cache that is no longer written to.
+
+```bash
+npx llm-cacher prune
+npx llm-cacher prune --storage file --path ./llm-cacher.json
 ```
 
 ### `clear`

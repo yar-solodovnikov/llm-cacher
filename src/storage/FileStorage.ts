@@ -19,6 +19,17 @@ const RENAME_RETRY_DELAY_MS = 20
 
 let tmpCounter = 0
 
+function removeExpired(store: FileStore, now: number): number {
+  let removed = 0
+  for (const [key, entry] of Object.entries(store)) {
+    if (entry?.expiresAt != null && now > entry.expiresAt) {
+      delete store[key]
+      removed++
+    }
+  }
+  return removed
+}
+
 function sleepSync(ms: number): void {
   // waiting on a value that never changes blocks for `ms`; the storage API is synchronous inside
   Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, ms)
@@ -77,8 +88,10 @@ export class FileStorage implements IStorage {
   }
 
   // Written to a temporary file and renamed over the cache file, so a crash mid-write
-  // leaves either the old or the new contents, never a truncated file
+  // leaves either the old or the new contents, never a truncated file.
+  // The whole file is rewritten anyway, so expired entries are dropped on the way.
   private write(store: FileStore): void {
+    removeExpired(store, Date.now())
     const tmp = `${this.path}.${process.pid}.${++tmpCounter}${TMP_SUFFIX}`
     try {
       writeFileSync(tmp, JSON.stringify(store), FILE_ENCODING)
@@ -119,6 +132,14 @@ export class FileStorage implements IStorage {
 
   async clear(): Promise<void> {
     this.write({})
+  }
+
+  /** Deletes every expired entry and returns how many were removed. */
+  async prune(): Promise<number> {
+    const store = this.read()
+    const removed = removeExpired(store, Date.now())
+    if (removed > 0) this.write(store)
+    return removed
   }
 
   async *entries(): AsyncIterable<CacheEntry> {

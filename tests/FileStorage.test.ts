@@ -160,3 +160,39 @@ describe('FileStorage — file safety', () => {
     await expect(new FileStorage({ path: blocked }).get('k1')).rejects.toThrow()
   })
 })
+
+describe('FileStorage — expired entries', () => {
+  let dir: string
+  let path: string
+  const stored = () => Object.keys(JSON.parse(readFileSync(path, 'utf8')) as object).sort()
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 1_000_000 })
+    dir = mkdtempSync(join(tmpdir(), 'llm-cacher-'))
+    path = join(dir, 'cache.json')
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('drops expired entries whenever the file is written', async () => {
+    const storage = new FileStorage({ path })
+    await storage.set('expired', makeEntry('expired', { expiresAt: 1_000_500 }))
+    await storage.set('forever', makeEntry('forever'))
+    vi.setSystemTime(1_001_000)
+    await storage.set('new', makeEntry('new'))
+    expect(stored()).toEqual(['forever', 'new'])
+  })
+
+  it('prune() deletes expired entries and returns how many', async () => {
+    const storage = new FileStorage({ path })
+    await storage.set('expired', makeEntry('expired', { expiresAt: 1_000_500 }))
+    await storage.set('live', makeEntry('live', { expiresAt: 2_000_000 }))
+    vi.setSystemTime(1_001_000)
+    expect(await storage.prune()).toBe(1)
+    expect(stored()).toEqual(['live'])
+    expect(await storage.prune()).toBe(0)
+  })
+})
