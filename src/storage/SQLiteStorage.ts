@@ -57,7 +57,9 @@ export class SQLiteStorage implements IStorage {
       return null
     }
 
-    const entry = JSON.parse(row.value) as CacheEntry
+    // a corrupted value is a miss, as in entries(), not an error on every lookup of that key
+    const entry = parseEntry(row.value)
+    if (!entry) return null
     if (entry.type !== ENTRY_TYPE_FULL && entry.type !== ENTRY_TYPE_STREAM) return null
     return entry
   }

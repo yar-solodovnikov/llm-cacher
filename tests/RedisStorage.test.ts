@@ -110,3 +110,12 @@ describe('RedisStorage', () => {
     expect(await storage.get('k1')).toBeNull()
   })
 })
+
+describe('RedisStorage — corrupted values', () => {
+  it('treats a value that is not valid JSON as a miss', async () => {
+    const client = makeRedisClient()
+    client.get.mockResolvedValueOnce('{"key": "k1", "type": "fu')
+    const storage = new RedisStorage({ client: client as unknown as import('ioredis').Redis })
+    expect(await storage.get('k1')).toBeNull()
+  })
+})

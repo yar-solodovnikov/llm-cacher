@@ -12,6 +12,9 @@ const ARG_PREFIX_LENGTH = CLI_ARG_PREFIX.length
 const ARG_STORAGE = 'storage'
 const ARG_PATH = 'path'
 const ARG_LIMIT = 'limit'
+const ARG_TABLE = 'table'
+const STORAGE_TYPES = [STORAGE_TYPE_SQLITE, STORAGE_TYPE_FILE]
+const TABLE_NAME_PATTERN = /^\w+$/
 
 const COMMAND_STATS = 'stats'
 const COMMAND_LIST = 'list'
@@ -52,6 +55,7 @@ Options:
   --storage  Storage type: file | sqlite (default: sqlite)
   --path     Path to cache file (default: ./llm-cacher.db or ./llm-cacher.json)
   --limit    Max entries to list (default: 20)
+  --table    SQLite table name (default: llm_cache)
 
 Examples:
   llm-cacher stats --storage sqlite --path ./cache.db
@@ -61,26 +65,31 @@ Examples:
   `)
 }
 
-async function getStorage(type: string, path: string) {
+async function getStorage(type: string, path: string, tableName: string) {
   if (type === STORAGE_TYPE_FILE) {
     const { FileStorage } = await import('../storage/FileStorage.js')
     return new FileStorage({ path })
   }
   const { SQLiteStorage } = await import('../storage/SQLiteStorage.js')
-  return new SQLiteStorage({ path })
+  return new SQLiteStorage({ path, tableName })
 }
 
 // SQLite-specific stats using raw query
-function getSQLiteStats(path: string): { total: number; expired: number } {
+function getSQLiteStats(path: string, table: string): { total: number; expired: number } {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const Database = require('better-sqlite3') as typeof import('better-sqlite3')
   const db = new Database(path, { readonly: true })
-  const total = (db.prepare(`SELECT COUNT(*) as n FROM ${DEFAULT_TABLE_NAME}`).get() as { n: number }).n
+  const total = (db.prepare(`SELECT COUNT(*) as n FROM ${table}`).get() as { n: number }).n
   const expired = (db.prepare(
-    `SELECT COUNT(*) as n FROM ${DEFAULT_TABLE_NAME} WHERE expires_at IS NOT NULL AND expires_at < ?`,
+    `SELECT COUNT(*) as n FROM ${table} WHERE expires_at IS NOT NULL AND expires_at < ?`,
   ).get(Date.now()) as { n: number }).n
   db.close()
   return { total, expired }
+}
+
+function fail(message: string): never {
+  console.error(message)
+  process.exit(1)
 }
 
 // File-specific stats
@@ -102,10 +111,19 @@ async function main() {
   const storageType = args[ARG_STORAGE] ?? DEFAULT_STORAGE_TYPE
   const defaultPath = storageType === STORAGE_TYPE_FILE ? DEFAULT_FILE_PATH : DEFAULT_SQLITE_PATH
   const storagePath = args[ARG_PATH] ?? defaultPath
+  const tableName = args[ARG_TABLE] ?? DEFAULT_TABLE_NAME
+  const table = `"${tableName}"`
 
   if (!command || command === COMMAND_HELP || command === COMMAND_HELP_FLAG) {
     printHelp()
     return
+  }
+
+  if (!STORAGE_TYPES.includes(storageType)) {
+    fail(`Unknown storage type: "${storageType}". The CLI supports: ${STORAGE_TYPES.join(', ')}.`)
+  }
+  if (!TABLE_NAME_PATTERN.test(tableName)) {
+    fail(`Invalid table name: "${tableName}". Use only letters, digits, and underscores.`)
   }
 
   if (command === COMMAND_STATS) {
@@ -115,7 +133,7 @@ async function main() {
         console.log(MSG_CACHE_FILE_NOT_FOUND, storagePath)
         return
       }
-      stats = getSQLiteStats(storagePath)
+      stats = getSQLiteStats(storagePath, table)
     } else {
       stats = getFileStats(storagePath)
     }
@@ -141,7 +159,7 @@ async function main() {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const Database = require('better-sqlite3') as typeof import('better-sqlite3')
       const db = new Database(storagePath, { readonly: true })
-      keys = (db.prepare(`SELECT key FROM ${DEFAULT_TABLE_NAME} LIMIT ?`).all(limit) as { key: string }[]).map(r => r.key)
+      keys = (db.prepare(`SELECT key FROM ${table} LIMIT ?`).all(limit) as { key: string }[]).map(r => r.key)
       db.close()
     } else {
       if (existsSync(storagePath)) {
@@ -167,21 +185,25 @@ async function main() {
       console.log(MSG_CACHE_FILE_NOT_FOUND, storagePath)
       return
     }
-    const storage = await getStorage(storageType, storagePath)
+    const storage = await getStorage(storageType, storagePath, tableName)
     const removed = await storage.prune()
     console.log(`Removed ${removed} expired ${removed === 1 ? 'entry' : 'entries'} (${storageType}: ${storagePath})`)
     return
   }
 
   if (command === COMMAND_CLEAR) {
-    const storage = await getStorage(storageType, storagePath)
+    // opening a missing SQLite path would create an empty database there
+    if (!existsSync(storagePath)) {
+      console.log(MSG_CACHE_FILE_NOT_FOUND, storagePath)
+      return
+    }
+    const storage = await getStorage(storageType, storagePath, tableName)
     await storage.clear()
     console.log(`Cache cleared (${storageType}: ${storagePath})`)
     return
   }
 
-  console.error(`Unknown command: "${command}". Run llm-cacher --help for usage.`)
-  process.exit(1)
+  fail(`Unknown command: "${command}". Run llm-cacher --help for usage.`)
 }
 
 main().catch(err => {

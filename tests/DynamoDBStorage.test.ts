@@ -206,3 +206,13 @@ describe('DynamoDBStorage', () => {
   })
 })
 
+
+describe('DynamoDBStorage — corrupted values', () => {
+  it('treats a value that is not valid JSON as a miss', async () => {
+    const client = makeDynamoClient()
+    client.send.mockImplementationOnce(async () => ({ Item: { pk: { S: 'k1' }, value: { S: '{"key": "k1", "type": "fu' } } }))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const storage = new DynamoDBStorage({ tableName: 'llm-cacher', client: client as any })
+    expect(await storage.get('k1')).toBeNull()
+  })
+})

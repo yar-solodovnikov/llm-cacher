@@ -388,6 +388,7 @@ Options:
   --storage  Storage type: file | sqlite (default: sqlite)
   --path     Path to cache file (default: ./llm-cacher.db or ./llm-cacher.json)
   --limit    Max entries to list (default: 20)
+  --table    SQLite table name (default: llm_cache)
 ```
 
 **Examples:**
@@ -454,7 +455,7 @@ For `@mistralai/mistralai` — caches `chat.complete` and `chat.stream`.
 | `storage` | `'memory' \| 'file' \| 'sqlite' \| IStorage` | `'memory'` | Storage backend. Pass an `IStorage` instance for Redis/DynamoDB. |
 | `storagePath` | `string` | see below | File path for `'file'` (default `./llm-cacher.json`) or `'sqlite'` (default `./llm-cacher.db`). |
 | `maxSize` | `number` | `1000` | Max entries for `'memory'` storage. |
-| `onStorageError` | `'throw' \| 'passthrough'` | `'passthrough'` | Behaviour when storage read/write fails. |
+| `onStorageError` | `'throw' \| 'passthrough'` | `'passthrough'` | Behaviour when the storage fails. `'passthrough'` treats a failed read as a miss and ignores a failed write. `'throw'` rethrows read errors; a failed write never fails a request whose response was already received, and is reported as a `LLM_CACHER_STORAGE_WRITE` process warning instead. |
 | `semantic` | `SemanticOptions` | `undefined` | Enable semantic matching. |
 
 ### `SemanticOptions`
