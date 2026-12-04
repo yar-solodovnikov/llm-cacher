@@ -23,6 +23,7 @@ export interface CacheManagerOptions {
   semantic?: SemanticOptions
 }
 
+const DIMENSIONS_WARNING_CODE = 'LLM_CACHER_EMBEDDING_DIMENSIONS'
 const DEFAULT_SEMANTIC_THRESHOLD = 0.92
 const DEFAULT_INDEX_TYPE: IndexType = 'flat'
 
@@ -35,6 +36,7 @@ export class CacheManager {
   private restorePromise: Promise<void> | null = null
   private readonly restoreEnabled: boolean
   private readonly restoreLimit: number
+  private dimensionsWarned = false
 
   constructor(options: CacheManagerOptions) {
     this.storage = options.storage
@@ -76,7 +78,7 @@ export class CacheManager {
       // 2. semantic match
       if (text && this.embedder && this.similarity) {
         await this.restoreIndex()
-        const embedding = await this.embedder.embed(text)
+        const embedding = await this.embed(this.embedder, text)
         // null: the embedder can't represent this text faithfully — exact match only
         const similarKey = embedding ? this.similarity.findSimilar(embedding, scope) : null
         if (similarKey) {
@@ -92,6 +94,24 @@ export class CacheManager {
       if (this.onStorageError === 'passthrough') return null
       throw err
     }
+  }
+
+  // A vector of the wrong length can't be compared with the index: the flat search would
+  // score garbage, HNSW throws, and a restart skips every stored vector. Fail loudly instead —
+  // with onStorageError: 'passthrough' the error itself is swallowed, so warn as well.
+  private async embed(embedder: IEmbedder, text: string): Promise<number[] | null> {
+    const embedding = await embedder.embed(text)
+    if (embedding && embedding.length !== embedder.dimensions) {
+      const message = `llm-cacher: the embedder returned a ${embedding.length}-dimension vector but declares ` +
+        `dimensions: ${embedder.dimensions}. Set \`dimensions: ${embedding.length}\` in the embedder options. ` +
+        `Semantic caching is skipped until then; exact matches still work.`
+      if (!this.dimensionsWarned) {
+        this.dimensionsWarned = true
+        process.emitWarning(message, { code: DIMENSIONS_WARNING_CODE })
+      }
+      throw new Error(message)
+    }
+    return embedding
   }
 
   // The similarity index lives in memory while persistent backends outlive the process —
@@ -123,7 +143,7 @@ export class CacheManager {
       let embedError: unknown
       if (text && this.embedder && this.similarity) {
         try {
-          embedding = (await this.embedder.embed(text)) ?? undefined
+          embedding = (await this.embed(this.embedder, text)) ?? undefined
         } catch (err) {
           embedError = err
         }

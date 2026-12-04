@@ -68,7 +68,7 @@ createCachedClient(client, {
 npm install openai
 ```
 
-Uses `text-embedding-3-small` — 1536 dimensions. Requires an OpenAI API key; each embed call costs a small amount.
+Uses `text-embedding-3-small` — 1536 dimensions (`text-embedding-3-large` is set to 3072 automatically). Requires an OpenAI API key; each embed call costs a small amount.
 
 ```ts
 import OpenAI from 'openai'
@@ -89,6 +89,8 @@ createCachedClient(client, {
 Each entry is stored together with its prompt embedding. The similarity index itself lives in memory, so after a restart it is rebuilt from the storage on the first semantic lookup (via `IStorage.entries()`, implemented by all built-in backends). Entries whose vectors come from an embedder with different dimensions are skipped.
 
 The index follows the storage: entries stop matching once their TTL expires and are swept from memory as new ones are added, and entries that `MemoryStorage` evicts at its `maxSize` are removed right away. Entries that a backend drops on its own without a TTL (for example Redis `maxmemory` eviction, or keys deleted outside llm-cacher) stay in the index until a lookup finds them missing.
+
+Each vector must have the length the embedder declares in `dimensions`. If it doesn't (for example a custom `LocalEmbedder` model without `dimensions` set), llm-cacher emits a `LLM_CACHER_EMBEDDING_DIMENSIONS` warning naming the right value, and requests are cached by exact match only until it is fixed.
 
 Storing the vector adds roughly 8 KB per entry with `LocalEmbedder` (384 dims) and ~30 KB with `OpenAIEmbedder` (1536 dims).
 

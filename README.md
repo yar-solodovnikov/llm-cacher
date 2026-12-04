@@ -490,7 +490,7 @@ await redisStorage.quit() // disconnects from Redis
 | Class | Package | Dimensions | Description |
 |---|---|---|---|
 | `LocalEmbedder` | `@huggingface/transformers` | 384 | `all-MiniLM-L6-v2`, runs locally. |
-| `OpenAIEmbedder` | `openai` | 1536 | `text-embedding-3-small`. |
+| `OpenAIEmbedder` | `openai` | 1536 | `text-embedding-3-small` (`text-embedding-3-large`: 3072). |
 
 ---
 
