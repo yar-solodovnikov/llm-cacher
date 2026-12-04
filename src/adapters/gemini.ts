@@ -1,4 +1,4 @@
-import { buildManager, buildCachedMethod, wrapNamespaceMethods } from './shared'
+import { buildManager, buildCachedMethod, wrapNamespaceMethods, userTurnText, type SemanticPrompt } from './shared'
 import type { CacheManager } from '../core/CacheManager'
 import type { LlmCacheOptions } from './base'
 import { ENTRY_TYPE_FULL, ENTRY_TYPE_STREAM } from '../storage/IStorage'
@@ -24,7 +24,7 @@ export function createCachedGeminiClient<T extends object>(client: T, options: L
 
 export function createCachedGeminiClientFromManager<T extends object>(client: T, manager: CacheManager): T {
   const methodOptions = {
-    extractText: extractGeminiText,
+    extractPrompt: extractGeminiPrompt,
     keyParams: geminiKeyParams,
     textField: GEMINI_TEXT_FIELD,
     hydrate: hydrateGeminiResponse,
@@ -65,36 +65,28 @@ function isContent(value: unknown): value is Content {
   return value != null && typeof value === 'object' && 'parts' in value
 }
 
-// `contents` accepts a string, a Part, a Content, or arrays of Parts/Contents
-export function extractGeminiText(params: Params): string | undefined {
+// `contents` accepts a string, a Part, a Content, or arrays of Parts/Contents. Only the latest
+// user turn is embedded; earlier turns form the semantic scope, and so does
+// `config.systemInstruction`, which is part of the config (see extractMessagesPrompt).
+export function extractGeminiPrompt(params: Params): SemanticPrompt | undefined {
   const contents = params.contents
   if (contents == null) return undefined
-
-  const lines: string[] = []
-  const system = (params.config as { systemInstruction?: unknown } | undefined)?.systemInstruction
-  if (system != null) {
-    const text = isContent(system) ? partsText(system.parts) : partsText(system)
-    if (text === undefined) return undefined
-    lines.push(`system: ${text}`)
-  }
 
   const list = Array.isArray(contents) ? contents : [contents]
   if (list.length === 0) return undefined
 
-  if (list.every(isContent)) {
-    for (const content of list) {
-      const text = partsText(content.parts)
-      if (text === undefined) return undefined
-      lines.push(`${typeof content.role === 'string' ? content.role : DEFAULT_ROLE}: ${text}`)
-    }
-  } else {
+  if (!list.every(isContent)) {
     // a bare list of parts is a single user turn
     const text = partsText(list)
-    if (text === undefined) return undefined
-    lines.push(`${DEFAULT_ROLE}: ${text}`)
+    return text === undefined ? undefined : { text: userTurnText(text), context: undefined }
   }
 
-  return lines.join('\n')
+  const last = list[list.length - 1]
+  // the latest turn must be a user turn (not a model turn or a function response)
+  if ((last.role ?? DEFAULT_ROLE) !== DEFAULT_ROLE) return undefined
+  const text = partsText(last.parts)
+  if (text === undefined) return undefined
+  return { text: userTurnText(text), context: list.length > 1 ? list.slice(0, -1) : undefined }
 }
 
 type ResponseClass = new () => object

@@ -29,26 +29,50 @@ async function* replayStream(chunks: unknown[], hydrate: Hydrate): AsyncGenerato
   for (const chunk of chunks) yield await hydrate(chunk)
 }
 
-export function extractMessagesText(params: Record<string, unknown>): string | undefined {
-  const messages = params.messages
-  if (!Array.isArray(messages) || messages.length === 0) return undefined
-  // null/non-object items or non-string content (vision, tool results) → skip semantic indexing
-  if ((messages as unknown[]).some(m => m == null || typeof (m as { content: unknown }).content !== 'string')) return undefined
-  return (messages as { role: string; content: string }[]).map(m => `${m.role}: ${m.content}`).join('\n')
-}
-
 type Params = Record<string, unknown>
 type Hydrate = (value: unknown) => unknown
 type OriginalMethod = (...args: unknown[]) => unknown
 
+const USER_ROLE = 'user'
+
+// The part of a request that semantic matching compares. Only the latest user turn is
+// embedded: embedders truncate long input, so a long system prompt or conversation history
+// in front of it would cut the actual question off, and every request sharing that prefix
+// would look identical. Everything before the latest turn must match exactly instead.
+export interface SemanticPrompt {
+  // Embedded text of the latest user turn
+  text: string
+  // What remains of the prompt field without the latest turn (system prompt, earlier turns);
+  // undefined when the latest turn is the whole prompt
+  context: unknown
+}
+
+// Kept in the `user: <prompt>` form so that the documented threshold measurements still apply
+export function userTurnText(text: string): string {
+  return `${USER_ROLE}: ${text}`
+}
+
+export function extractMessagesPrompt(params: Params): SemanticPrompt | undefined {
+  const messages = params.messages
+  if (!Array.isArray(messages) || messages.length === 0) return undefined
+  const last = messages[messages.length - 1] as { role?: unknown; content?: unknown } | null
+  // the latest turn must be a plain-text user message (not an image, a tool result or a prefill)
+  if (last == null || last.role !== USER_ROLE || typeof last.content !== 'string') return undefined
+  return {
+    text: userTurnText(last.content),
+    context: messages.length > 1 ? messages.slice(0, -1) : undefined,
+  }
+}
+
 export type CacheMode = typeof ENTRY_TYPE_FULL | typeof ENTRY_TYPE_STREAM
 
 export interface CachedMethodOptions {
-  // Text used for semantic matching; undefined disables semantic lookup for the request
-  extractText?: (params: Params) => string | undefined
+  // Prompt used for semantic matching; undefined disables semantic lookup for the request
+  extractPrompt?: (params: Params) => SemanticPrompt | undefined
   // Params that form the cache key — lets adapters drop transport-only fields
   keyParams?: (params: Params) => Params
-  // Param holding the prompt; everything else (model, temperature, tools...) forms the semantic scope
+  // Param holding the prompt; everything else (model, temperature, tools...) and the prompt's
+  // context form the semantic scope
   textField?: string
   // Restores SDK class instances from plain cached values (getters are lost after JSON roundtrip)
   hydrate?: Hydrate
@@ -69,10 +93,12 @@ function withoutTrackingParams(params: Params): Params {
 }
 
 // Semantic matches must not cross model or generation params: a prompt sent to another
-// model, or with different tools / response_format, can't reuse the cached answer.
-function semanticScope(keyParams: Params, textField: string): string {
+// model, or with different tools / response_format, can't reuse the cached answer. Nor may
+// they cross conversations: the system prompt and earlier turns must be identical.
+function semanticScope(keyParams: Params, textField: string, context: unknown): string {
   const { [textField]: _text, ...rest } = keyParams
-  return KeyBuilder.build(rest)
+  // a single-turn prompt hashes as before, so its entries stay comparable across versions
+  return KeyBuilder.build(context === undefined ? rest : { ...rest, [textField]: context })
 }
 
 // Wraps one SDK method whose mode is fixed by the method itself (e.g. Gemini's
@@ -83,7 +109,7 @@ export function buildCachedMethod(
   mode: CacheMode,
   options: CachedMethodOptions = {},
 ) {
-  const extractText = options.extractText ?? extractMessagesText
+  const extractPrompt = options.extractPrompt ?? extractMessagesPrompt
   const hydrate = options.hydrate ?? identity
   const textField = options.textField ?? DEFAULT_TEXT_FIELD
 
@@ -91,8 +117,9 @@ export function buildCachedMethod(
     const baseParams = withoutTrackingParams(params)
     const keyParams = options.keyParams ? options.keyParams(baseParams) : baseParams
     const key = KeyBuilder.build(keyParams)
-    const text = extractText(params)
-    const scope = text !== undefined ? semanticScope(keyParams, textField) : undefined
+    const prompt = extractPrompt(params)
+    const text = prompt?.text
+    const scope = prompt ? semanticScope(keyParams, textField, prompt.context) : undefined
 
     if (mode === ENTRY_TYPE_STREAM) {
       const cached = await manager.get(key, text, scope)

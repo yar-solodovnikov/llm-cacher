@@ -74,7 +74,8 @@ export class CacheManager {
       if (text && this.embedder && this.similarity) {
         await this.restoreIndex()
         const embedding = await this.embedder.embed(text)
-        const similarKey = this.similarity.findSimilar(embedding, scope)
+        // null: the embedder can't represent this text faithfully — exact match only
+        const similarKey = embedding ? this.similarity.findSimilar(embedding, scope) : null
         if (similarKey) {
           const result = await this.storage.get(similarKey)
           // storage returned null → entry expired; remove stale embedding from index
@@ -119,7 +120,7 @@ export class CacheManager {
       let embedError: unknown
       if (text && this.embedder && this.similarity) {
         try {
-          embedding = await this.embedder.embed(text)
+          embedding = (await this.embedder.embed(text)) ?? undefined
         } catch (err) {
           embedError = err
         }

@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Semantic caching served wrong answers behind a long system prompt or conversation history. The whole conversation was embedded as one text, and `LocalEmbedder` silently truncates input at 512 tokens, so the actual question was cut off and different questions matched each other (similarity 1.0). Now only the latest user message is embedded, and the system prompt and earlier turns are part of the semantic scope, so they must match exactly. Single-turn entries cached by earlier versions stay compatible; multi-turn entries no longer match semantically
+- `LocalEmbedder.embed()` returns `null` instead of a truncated embedding for text longer than the model's input limit; such requests are cached by exact match only. `IEmbedder.embed()` may now return `null`
 - Docs: the semantic caching example ("What is 2+2?" / "What does 2 plus 2 equal?") does not actually match at the default threshold — the real similarity is 0.854. Replaced it with pairs measured to hit, and added a "Choosing a threshold" section showing why the threshold shouldn't be lowered casually ("What is 2+2?" vs "What is 2+3?" scores 0.905)
 - Docs: em/en dashes shown as "â€”" on the docs site because of a file encoding error
 

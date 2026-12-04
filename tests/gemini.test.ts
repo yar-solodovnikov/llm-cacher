@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { GenerateContentResponse } from '@google/genai'
-import { createCachedGeminiClient, extractGeminiText, geminiKeyParams } from '../src/adapters/gemini'
+import { createCachedGeminiClient, extractGeminiPrompt, geminiKeyParams } from '../src/adapters/gemini'
 import type { IStorage, CacheEntry } from '../src/storage/IStorage'
 
 const PARAMS = { model: 'gemini-2.5-flash', contents: 'hello' }
@@ -139,41 +139,48 @@ describe('createCachedGeminiClient — generateContentStream', () => {
   })
 })
 
-describe('extractGeminiText', () => {
+describe('extractGeminiPrompt', () => {
   it('handles a plain string', () => {
-    expect(extractGeminiText({ contents: 'hello' })).toBe('user: hello')
+    expect(extractGeminiPrompt({ contents: 'hello' })).toEqual({ text: 'user: hello', context: undefined })
   })
 
   it('handles a list of string parts as one user turn', () => {
-    expect(extractGeminiText({ contents: ['hello ', 'world'] })).toBe('user: hello world')
+    expect(extractGeminiPrompt({ contents: ['hello ', 'world'] })).toEqual({ text: 'user: hello world', context: undefined })
   })
 
-  it('handles multi-turn Content[]', () => {
+  it('embeds only the latest turn of a multi-turn Content[] and keeps the rest as context', () => {
     const contents = [
       { role: 'user', parts: [{ text: 'hi' }] },
       { role: 'model', parts: [{ text: 'hello' }] },
       { role: 'user', parts: [{ text: 'how are you?' }] },
     ]
-    expect(extractGeminiText({ contents })).toBe('user: hi\nmodel: hello\nuser: how are you?')
+    expect(extractGeminiPrompt({ contents })).toEqual({ text: 'user: how are you?', context: contents.slice(0, 2) })
   })
 
-  it('includes a string system instruction', () => {
-    expect(extractGeminiText({ contents: 'hi', config: { systemInstruction: 'be brief' } })).toBe('system: be brief\nuser: hi')
+  it('treats a Content without a role as a user turn', () => {
+    expect(extractGeminiPrompt({ contents: { parts: [{ text: 'hi' }] } })).toEqual({ text: 'user: hi', context: undefined })
   })
 
-  it('includes a Content system instruction', () => {
-    const config = { systemInstruction: { parts: [{ text: 'be brief' }] } }
-    expect(extractGeminiText({ contents: 'hi', config })).toBe('system: be brief\nuser: hi')
+  it('leaves the system instruction out of the embedded text', () => {
+    expect(extractGeminiPrompt({ contents: 'hi', config: { systemInstruction: 'be brief' } })).toEqual({ text: 'user: hi', context: undefined })
   })
 
-  it('returns undefined for non-text parts', () => {
+  it('returns undefined when the latest turn is not a user turn', () => {
+    const contents = [
+      { role: 'user', parts: [{ text: 'hi' }] },
+      { role: 'model', parts: [{ text: 'hello' }] },
+    ]
+    expect(extractGeminiPrompt({ contents })).toBeUndefined()
+  })
+
+  it('returns undefined for non-text parts in the latest turn', () => {
     const contents = [{ role: 'user', parts: [{ text: 'what is this?' }, { inlineData: { mimeType: 'image/png', data: '...' } }] }]
-    expect(extractGeminiText({ contents })).toBeUndefined()
+    expect(extractGeminiPrompt({ contents })).toBeUndefined()
   })
 
   it('returns undefined for missing or empty contents', () => {
-    expect(extractGeminiText({})).toBeUndefined()
-    expect(extractGeminiText({ contents: [] })).toBeUndefined()
+    expect(extractGeminiPrompt({})).toBeUndefined()
+    expect(extractGeminiPrompt({ contents: [] })).toBeUndefined()
   })
 })
 

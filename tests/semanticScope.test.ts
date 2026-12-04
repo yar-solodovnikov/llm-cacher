@@ -115,3 +115,90 @@ describe('semantic scope — Gemini', () => {
     expect(generateContent).toHaveBeenCalledOnce()
   })
 })
+
+// Regression: the whole conversation used to be embedded as one string, so a long shared
+// system prompt or history pushed the actual question past the embedder's input limit and
+// every request matched every other one.
+describe('semantic prompt — only the latest user turn is embedded', () => {
+  const SYSTEM = { role: 'system', content: 'You are a helpful assistant for an online store. '.repeat(50) }
+
+  it('embeds the latest user message without the system prompt or history', async () => {
+    const embedder = paraphraseEmbedder()
+    const { client } = openaiClient()
+    const cached = createCachedClient(client, { semantic: { embedder, threshold: 0.9 } })
+    const history = [SYSTEM, { role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }]
+    await cached.chat.completions.create({ model: 'gpt-4o', messages: [...history, ...ASK] })
+    expect(embedder.embed).toHaveBeenCalledWith('user: what is async/await?')
+  })
+
+  it('does not match different questions behind the same long system prompt', async () => {
+    // embeds by content, as a real model would once the question is no longer truncated
+    const embedder: IEmbedder = {
+      dimensions: 2,
+      embed: vi.fn(async (text: string) => (text.includes('shoes') ? [1, 0] : [0, 1])),
+    }
+    const { create, client } = openaiClient()
+    const cached = createCachedClient(client, { semantic: { embedder, threshold: 0.9 } })
+    await cached.chat.completions.create({ model: 'gpt-4o', messages: [SYSTEM, { role: 'user', content: 'How do I return shoes?' }] })
+    await cached.chat.completions.create({ model: 'gpt-4o', messages: [SYSTEM, { role: 'user', content: 'What is the capital of France?' }] })
+    expect(create).toHaveBeenCalledTimes(2)
+  })
+
+  it('matches a paraphrase behind the same system prompt and history', async () => {
+    const { create, client } = openaiClient()
+    const cached = createCachedClient(client, { semantic: semantic() })
+    await cached.chat.completions.create({ model: 'gpt-4o', messages: [SYSTEM, ...ASK] })
+    await cached.chat.completions.create({ model: 'gpt-4o', messages: [SYSTEM, ...PARAPHRASE] })
+    expect(create).toHaveBeenCalledOnce()
+  })
+
+  it('does not match across different system messages', async () => {
+    const { create, client } = openaiClient()
+    const cached = createCachedClient(client, { semantic: semantic() })
+    await cached.chat.completions.create({ model: 'gpt-4o', messages: [{ role: 'system', content: 'Answer in English' }, ...ASK] })
+    await cached.chat.completions.create({ model: 'gpt-4o', messages: [{ role: 'system', content: 'Answer in Ukrainian' }, ...PARAPHRASE] })
+    expect(create).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not match across different earlier turns', async () => {
+    const { create, client } = openaiClient()
+    const cached = createCachedClient(client, { semantic: semantic() })
+    const turn = (topic: string) => [{ role: 'user', content: `tell me about ${topic}` }, { role: 'assistant', content: '...' }]
+    await cached.chat.completions.create({ model: 'gpt-4o', messages: [...turn('JavaScript'), ...ASK] })
+    await cached.chat.completions.create({ model: 'gpt-4o', messages: [...turn('Python'), ...PARAPHRASE] })
+    expect(create).toHaveBeenCalledTimes(2)
+  })
+
+  it('allows non-text content in earlier turns', async () => {
+    const { create, client } = openaiClient()
+    const cached = createCachedClient(client, { semantic: semantic() })
+    const image = { role: 'user', content: [{ type: 'image_url', image_url: { url: 'https://example.com/a.png' } }] }
+    await cached.chat.completions.create({ model: 'gpt-4o', messages: [image, { role: 'assistant', content: 'a cat' }, ...ASK] })
+    await cached.chat.completions.create({ model: 'gpt-4o', messages: [image, { role: 'assistant', content: 'a cat' }, ...PARAPHRASE] })
+    expect(create).toHaveBeenCalledOnce()
+  })
+
+  it('skips semantic lookup when the latest message is not a user message', async () => {
+    const embedder = paraphraseEmbedder()
+    const create = vi.fn().mockResolvedValue({ content: [] })
+    const cached = createCachedAnthropicClient({ messages: { create } }, { semantic: { embedder, threshold: 0.9 } })
+    // assistant prefill
+    await cached.messages.create({ model: 'claude-opus-4-7', max_tokens: 100, messages: [...ASK, { role: 'assistant', content: '{' }] })
+    expect(embedder.embed).not.toHaveBeenCalled()
+  })
+
+  it('does not match Gemini requests across different earlier turns', async () => {
+    const generateContent = vi.fn().mockResolvedValue({ candidates: [] })
+    const cached = createCachedGeminiClient({ models: { generateContent, generateContentStream: vi.fn() } }, { semantic: semantic() })
+    const contents = (topic: string, question: string) => [
+      { role: 'user', parts: [{ text: `tell me about ${topic}` }] },
+      { role: 'model', parts: [{ text: '...' }] },
+      { role: 'user', parts: [{ text: question }] },
+    ]
+    await cached.models.generateContent({ model: 'gemini-2.5-flash', contents: contents('JavaScript', 'what is async/await?') })
+    await cached.models.generateContent({ model: 'gemini-2.5-flash', contents: contents('Python', 'explain async/await') })
+    await cached.models.generateContent({ model: 'gemini-2.5-flash', contents: contents('Python', 'what is async/await?') })
+    // the third call is a paraphrase of the second within the same conversation
+    expect(generateContent).toHaveBeenCalledTimes(2)
+  })
+})

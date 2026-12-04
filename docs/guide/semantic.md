@@ -15,7 +15,7 @@ Exact match is always tried first. The semantic search only runs on a miss.
 
 `threshold` is the minimum cosine similarity between two prompt embeddings for a cache hit. The default, `0.92`, is deliberately strict: a semantic hit returns an answer written for a *different* prompt, so a false hit is worse than a miss.
 
-Measured with `LocalEmbedder` (`all-MiniLM-L6-v2`), on the text the cache actually embeds (`user: <prompt>`):
+Measured with `LocalEmbedder` (`all-MiniLM-L6-v2`), on the text the cache actually embeds (`user: <latest message>`):
 
 | Prompt A | Prompt B | Similarity | At `0.92` |
 |---|---|---|---|
@@ -32,7 +32,13 @@ To tune it for your traffic, log the similarity of real prompt pairs and check w
 
 ## Scope: only the prompt may differ
 
-Semantic matching compares the prompt text only — `messages` for OpenAI, Anthropic and Mistral, `contents` for Gemini. Every other request parameter must be **identical** for a semantic hit: `model`, `temperature`, `max_tokens`, `tools`, `response_format`, Anthropic's `system`, Gemini's `config`, and so on.
+Semantic matching compares the **latest user message** only: the last item of `messages` for OpenAI, Anthropic and Mistral, or the last turn of `contents` for Gemini. Everything before it must be **identical** for a semantic hit: the system prompt (a `system` message, Anthropic's `system`, Gemini's `systemInstruction`) and every earlier turn of the conversation. So must every other request parameter: `model`, `temperature`, `max_tokens`, `tools`, `response_format`, Gemini's `config`, and so on.
+
+Only the latest message is embedded because embedding models read a limited amount of text (`all-MiniLM-L6-v2` reads 512 tokens) and silently drop the rest. If the whole conversation were embedded, a long system prompt or history would push the actual question out of view, and different questions would look identical.
+
+For the same reason, a latest message that is itself longer than the embedder's limit (for example a RAG prompt with the question after a long context) is not semantically indexed. `LocalEmbedder` detects this and the request is cached by exact match only.
+
+A request is cached by exact match only when its latest message is not a plain-text user message: an image, a tool result, or an assistant prefill.
 
 This prevents a cheaper model's answer from being served for a request to a stronger one, and a plain-text answer from being served to a request that expects JSON or a tool call. Streaming and non-streaming requests with the same parameters share a scope.
 
