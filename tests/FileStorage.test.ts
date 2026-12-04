@@ -1,5 +1,7 @@
-﻿import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { existsSync, unlinkSync, writeFileSync } from 'fs'
+﻿import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { existsSync, unlinkSync, writeFileSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { FileStorage } from '../src/storage/FileStorage'
 import type { CacheEntry } from '../src/storage/IStorage'
 
@@ -88,9 +90,73 @@ describe('FileStorage', () => {
     expect(await storage.get('k1')).toBeNull()
   })
 
-  it('returns empty object and does not throw when the file contains invalid JSON', async () => {
-    writeFileSync(TEST_PATH, 'not-json', 'utf8')
-    // get() should return null (key not found in empty fallback store), not throw
-    await expect(storage.get('k1')).resolves.toBeNull()
+})
+
+describe('FileStorage — file safety', () => {
+  let dir: string
+  let path: string
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'llm-cacher-'))
+    path = join(dir, 'cache.json')
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('moves a file with invalid JSON aside instead of overwriting it', async () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
+    writeFileSync(path, '{"k1": {"key": "k1", "type": "fu', 'utf8')
+    const storage = new FileStorage({ path })
+
+    expect(await storage.get('k1')).toBeNull()
+    await storage.set('k2', makeEntry('k2'))
+
+    const corrupt = readdirSync(dir).filter(name => name.startsWith('cache.json.corrupt-'))
+    expect(corrupt).toHaveLength(1)
+    expect(readFileSync(join(dir, corrupt[0]), 'utf8')).toBe('{"k1": {"key": "k1", "type": "fu')
+    expect(warn).toHaveBeenCalledOnce()
+    expect((await storage.get('k2'))?.key).toBe('k2')
+  })
+
+  it('treats a file that is not a JSON object as corrupt', async () => {
+    vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
+    writeFileSync(path, '[1, 2]', 'utf8')
+    expect(await new FileStorage({ path }).get('k1')).toBeNull()
+    expect(readdirSync(dir).some(name => name.startsWith('cache.json.corrupt-'))).toBe(true)
+  })
+
+  it('treats an empty file as an empty cache', async () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
+    writeFileSync(path, '', 'utf8')
+    const storage = new FileStorage({ path })
+    expect(await storage.get('k1')).toBeNull()
+    expect(warn).not.toHaveBeenCalled()
+    expect(readdirSync(dir)).toEqual(['cache.json'])
+  })
+
+  it('leaves no temporary files behind', async () => {
+    const storage = new FileStorage({ path })
+    await storage.set('k1', makeEntry('k1'))
+    await storage.set('k2', makeEntry('k2'))
+    await storage.delete('k1')
+    expect(readdirSync(dir)).toEqual(['cache.json'])
+  })
+
+  it('removes the temporary file when a write fails', async () => {
+    // a directory in place of the cache file makes the final rename fail after the temp file is written
+    const blocked = join(dir, 'blocked.json')
+    mkdirSync(blocked)
+    await expect(new FileStorage({ path: blocked }).set('k1', makeEntry('k1'))).rejects.toThrow()
+    expect(readdirSync(dir)).toEqual(['blocked.json'])
+  })
+
+  it('rethrows read errors other than a missing file instead of treating them as an empty cache', async () => {
+    // reading a directory fails with EISDIR — the file must not be replaced by an empty cache
+    const blocked = join(dir, 'blocked.json')
+    mkdirSync(blocked)
+    await expect(new FileStorage({ path: blocked }).get('k1')).rejects.toThrow()
   })
 })

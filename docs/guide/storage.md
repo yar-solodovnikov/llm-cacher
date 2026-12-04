@@ -40,6 +40,10 @@ Best for: scripts, CLI tools, one-off jobs.
 
 > **Note:** FileStorage is designed for single-process use. Concurrent writes from multiple processes are not safe — the last write wins and may overwrite changes from another process. Use SQLite or Redis for multi-process environments.
 
+Each write goes to a temporary file next to the cache file (`<path>.<pid>.<n>.tmp`), which is then renamed over it, so a crash or a killed process never leaves a half-written cache file. A process killed between those two steps can leave a `.tmp` file behind; it is safe to delete.
+
+If the cache file is not valid JSON (for example after editing it by hand), it is moved aside to `<path>.corrupt-<timestamp>`, a `LLM_CACHER_CORRUPT_FILE` process warning is emitted, and the cache starts empty.
+
 ## Redis
 
 ```bash

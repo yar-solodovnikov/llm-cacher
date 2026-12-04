@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync } from 'fs'
+import { readFileSync, writeFileSync, renameSync, rmSync } from 'fs'
 import type { CacheEntry, IStorage } from './IStorage'
 import { ENTRY_TYPE_FULL, ENTRY_TYPE_STREAM, isLiveEntry } from './IStorage'
 import { FILE_ENCODING } from '../constants'
@@ -9,6 +9,37 @@ export interface FileStorageOptions {
 
 type FileStore = Record<string, CacheEntry>
 
+const TMP_SUFFIX = '.tmp'
+const CORRUPT_SUFFIX = '.corrupt-'
+const WARNING_CODE = 'LLM_CACHER_CORRUPT_FILE'
+// Windows refuses to replace a file another process (or an antivirus scan) briefly holds open
+const RENAME_RETRY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
+const RENAME_RETRIES = 5
+const RENAME_RETRY_DELAY_MS = 20
+
+let tmpCounter = 0
+
+function sleepSync(ms: number): void {
+  // waiting on a value that never changes blocks for `ms`; the storage API is synchronous inside
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, ms)
+}
+
+function errorCode(err: unknown): string | undefined {
+  return (err as NodeJS.ErrnoException | null)?.code
+}
+
+function renameReplacing(from: string, to: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(from, to)
+      return
+    } catch (err) {
+      if (process.platform !== 'win32' || attempt >= RENAME_RETRIES || !RENAME_RETRY_CODES.has(errorCode(err) ?? '')) throw err
+      sleepSync(RENAME_RETRY_DELAY_MS * (attempt + 1))
+    }
+  }
+}
+
 export class FileStorage implements IStorage {
   private readonly path: string
 
@@ -17,16 +48,45 @@ export class FileStorage implements IStorage {
   }
 
   private read(): FileStore {
-    if (!existsSync(this.path)) return {}
+    let raw: string
     try {
-      return JSON.parse(readFileSync(this.path, FILE_ENCODING)) as FileStore
-    } catch {
-      return {}
+      raw = readFileSync(this.path, FILE_ENCODING)
+    } catch (err) {
+      if (errorCode(err) === 'ENOENT') return {}
+      // e.g. no permission — not the same as an empty cache, so don't overwrite the file later
+      throw err
     }
+    if (raw.trim() === '') return {}
+
+    try {
+      const store: unknown = JSON.parse(raw)
+      if (store !== null && typeof store === 'object' && !Array.isArray(store)) return store as FileStore
+    } catch {
+      // fall through
+    }
+    this.quarantine()
+    return {}
   }
 
+  // An unreadable file is moved aside instead of being overwritten by the next write,
+  // so whatever it held can still be inspected or recovered
+  private quarantine(): void {
+    const target = `${this.path}${CORRUPT_SUFFIX}${Date.now()}`
+    renameSync(this.path, target)
+    process.emitWarning(`llm-cacher: cache file ${this.path} was not valid JSON; moved it to ${target} and started an empty cache`, { code: WARNING_CODE })
+  }
+
+  // Written to a temporary file and renamed over the cache file, so a crash mid-write
+  // leaves either the old or the new contents, never a truncated file
   private write(store: FileStore): void {
-    writeFileSync(this.path, JSON.stringify(store), FILE_ENCODING)
+    const tmp = `${this.path}.${process.pid}.${++tmpCounter}${TMP_SUFFIX}`
+    try {
+      writeFileSync(tmp, JSON.stringify(store), FILE_ENCODING)
+      renameReplacing(tmp, this.path)
+    } catch (err) {
+      rmSync(tmp, { force: true })
+      throw err
+    }
   }
 
   async get(key: string): Promise<CacheEntry | null> {
