@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--table` option in the CLI for SQLite caches created with a custom `tableName`
 - `SQLiteStorage.prune()` and `FileStorage.prune()` delete expired entries and return how many were removed; `llm-cacher prune` does the same from the CLI
 
+### Changed
+Behaviour that may need attention when upgrading. Details are under Fixed.
+- Invalid options now throw when the client is created instead of silently disabling caching: a `storage` value other than `'memory'`, `'file'`, `'sqlite'` or a storage instance, and a `semantic.threshold` outside (0, 1]
+- Semantic matching compares only the latest user message; the system prompt and earlier turns must match exactly. Fewer multi-turn requests hit semantically, and multi-turn entries cached by earlier versions no longer match semantically (exact matches are unaffected)
+- `IEmbedder.embed()` may return `null`. Custom embedders keep working unchanged; code that calls `embed()` directly must handle `null`
+- Requests with a latest message longer than `LocalEmbedder`'s input limit (512 tokens) are cached by exact match only
+- `FileStorage` throws on read errors other than a missing file (e.g. permissions) instead of treating them as an empty cache, and moves a file that is not valid JSON aside instead of overwriting it
+- The CLI exits with an error on an unknown `--storage` value
+
 ### Fixed
 - Semantic caching served wrong answers behind a long system prompt or conversation history. The whole conversation was embedded as one text, and `LocalEmbedder` silently truncates input at 512 tokens, so the actual question was cut off and different questions matched each other (similarity 1.0). Now only the latest user message is embedded, and the system prompt and earlier turns are part of the semantic scope, so they must match exactly. Single-turn entries cached by earlier versions stay compatible; multi-turn entries no longer match semantically
 - `LocalEmbedder.embed()` returns `null` instead of a truncated embedding for text longer than the model's input limit; such requests are cached by exact match only. `IEmbedder.embed()` may now return `null`
